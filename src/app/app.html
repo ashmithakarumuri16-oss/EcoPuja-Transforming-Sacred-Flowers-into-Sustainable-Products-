@@ -1,0 +1,45 @@
+<div class="min-h-screen bg-[#FFF9EF] text-slate-800 flex flex-col selection:bg-[#14532D] selection:text-white">
+  <!-- Sticky Responsive Navbar -->
+  <app-navbar
+    [activeSection]="activeSection"
+    (openPortal)="handleOpenPortal($event)"
+  ></app-navbar>
+
+  <!-- Main Website Content (Single-Screen Architecture) -->
+  <main class="flex-grow">
+    <!-- Hero Section -->
+    <app-hero></app-hero>
+
+    <!-- Awareness Section (Warning Cards: Rivers & Lakes, Pesticide Note) -->
+    <app-awareness></app-awareness>
+
+    <!-- Environmental Impact Section (The Scale of the Problem + Live Community Progress) -->
+    <app-impact></app-impact>
+
+    <!-- Reuse Ideas Section (8 Categories with Step-by-Step Practical Popups) -->
+    <app-reuse-ideas></app-reuse-ideas>
+
+    <!-- Community Section (Registered Temples, Households, Vendors Directory) -->
+    <app-community (openPortal)="handleOpenPortal($event)"></app-community>
+
+    <!-- About Section (Mission & Vision Cards) -->
+    <app-about></app-about>
+  </main>
+
+  <!-- Footer (Quick links, About EcoPuja, Copyright 2026 EcoPuja) -->
+  <app-footer></app-footer>
+
+  <!-- Unified Member Portal Authentication Modal (Sign-Up 3-step / Sign-In) -->
+  @if (showAuthModal()) {
+    <app-auth-modal
+      [initialMode]="authInitialMode()"
+      (closeModal)="closeAuthModal()"
+      (openDashboard)="handleOpenDashboard()"
+    ></app-auth-modal>
+  }
+
+  <!-- Unified Member Profile Portal -->
+  @if (showDashboard()) {
+    <app-dashboard (closeDashboard)="closeDashboard()"></app-dashboard>
+  }
+</div>

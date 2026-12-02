@@ -1,0 +1,6 @@
+{
+  "name": "EcoPuja",
+  "description": "Transforming sacred temple flowers into sustainable products to protect rivers, lakes, and aquatic ecosystems.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

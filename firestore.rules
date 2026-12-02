@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'ashmithakarumuri16@gmail.com';
+    }
+
+    function isSeedId(uid) {
+      return uid is string && uid.matches('^seed_.*');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function myRole() {
+      return get(/databases/$(database)/documents/directory/$(request.auth.uid)).data.role;
+    }
+
+    function canSee(r) {
+      return (myRole() == 'temple' && r == 'vendor')
+          || (myRole() == 'household' && (r == 'temple' || r == 'vendor'))
+          || (myRole() == 'vendor' && (r == 'temple' || r == 'household'));
+    }
+
+    function isValidRole(r) {
+      return r in ['temple', 'household', 'vendor'];
+    }
+
+    function isValidDirectoryData(data) {
+      return data.keys().hasAll(['role', 'displayName', 'city', 'state'])
+        && data.keys().hasOnly([
+          'role', 'displayName', 'city', 'state', 'area',
+          'kgEstimate', 'businessType', 'description', 'poojaFrequency',
+          'createdAt', 'updatedAt',
+          'userId', 'name', 'wasteAmountKg'
+        ])
+        && isValidRole(data.role)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 200
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 120
+        && data.state is string && data.state.size() >= 1 && data.state.size() <= 120
+        && (!('area' in data) || (data.area is string && data.area.size() <= 200))
+        && (!('kgEstimate' in data) || (data.kgEstimate is number && data.kgEstimate >= 0 && data.kgEstimate <= 1000000))
+        && (!('wasteAmountKg' in data) || (data.wasteAmountKg is number && data.wasteAmountKg >= 0 && data.wasteAmountKg <= 1000000))
+        && (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 100))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2000))
+        && (!('poojaFrequency' in data) || data.poojaFrequency in ['Daily', 'Weekly', 'Occasional'])
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('name' in data) || (data.name is string && data.name.size() <= 200))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidContactCreateData(data) {
+      return data.keys().hasAll(['role', 'fullName', 'phone', 'email', 'address'])
+        && data.keys().hasOnly([
+          'role', 'fullName', 'phone', 'email', 'address', 'contactPerson',
+          'createdAt', 'updatedAt', 'userId'
+        ])
+        && isValidRole(data.role)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 500
+        && (!('contactPerson' in data) || (data.contactPerson is string && data.contactPerson.size() <= 200))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidContactUpdateData(data) {
+      return data.keys().hasAll(['role', 'phone', 'email', 'address'])
+        && data.keys().hasOnly([
+          'role', 'fullName', 'phone', 'email', 'address', 'contactPerson',
+          'createdAt', 'updatedAt', 'userId'
+        ])
+        && isValidRole(data.role)
+        && (!('fullName' in data) || (data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200))
+        && data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 500
+        && (!('contactPerson' in data) || (data.contactPerson is string && data.contactPerson.size() <= 200))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // directory: anyone can read; only the owner can write (no email_verified required for own docs; admin for seed_)
+    match /directory/{uid} {
+      allow read: if true;
+      allow create: if isValidId(uid) && isSignedIn() && isValidDirectoryData(incoming())
+        && ((request.auth.uid == uid) || (isAdmin() && isSeedId(uid)));
+      allow update: if isValidId(uid) && isSignedIn() && isValidDirectoryData(incoming())
+        && (
+          (request.auth.uid == uid && incoming().role == existing().role)
+          || (isAdmin() && isSeedId(uid))
+        );
+      allow delete: if isValidId(uid) && isSignedIn()
+        && (request.auth.uid == uid || (isAdmin() && isSeedId(uid)));
+    }
+
+    // contacts: read only if signed in AND (owner OR canSee(resource.data.role));
+    // write only by the owner (no email_verified required for own docs; admin for seed_)
+    match /contacts/{uid} {
+      allow get: if isValidId(uid) && isSignedIn()
+        && (request.auth.uid == uid || (isAdmin() && isSeedId(uid)) || canSee(resource.data.role));
+      allow list: if isSignedIn() && canSee(resource.data.role);
+      allow create: if isValidId(uid) && isSignedIn() && isValidContactCreateData(incoming())
+        && ((request.auth.uid == uid) || (isAdmin() && isSeedId(uid)));
+      allow update: if isValidId(uid) && isSignedIn() && (
+        (
+          isValidContactUpdateData(incoming())
+          && (
+            (
+              request.auth.uid == uid
+              && (
+                (('role' in existing()) && incoming().role == existing().role)
+                || (!('role' in existing()) && incoming().role == get(/databases/$(database)/documents/directory/$(uid)).data.role)
+              )
+            )
+            || (isAdmin() && isSeedId(uid))
+          )
+        )
+        || (
+          isAdmin()
+          && isSeedId(uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'fullName'])
+          && isValidRole(incoming().role)
+        )
+        || (
+          request.auth.uid == uid
+          && !('role' in existing())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'fullName'])
+          && incoming().role == get(/databases/$(database)/documents/directory/$(uid)).data.role
+        )
+      );
+      allow delete: if isValidId(uid) && isSignedIn()
+        && (request.auth.uid == uid || (isAdmin() && isSeedId(uid)));
+    }
+  }
+}
